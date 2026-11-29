@@ -42,9 +42,15 @@ _size_cache: int | None = None
 
 
 async def _ensure_table(pool: Any) -> bool:
+    """Check for the cache table; never create it.
+
+    The service role has SELECT on public tables and no CREATE, deliberately:
+    a read path that can run DDL is a second way to change the schema. The table
+    ships in db/migrations/2026-11-19-corpus-term-df.sql instead.
+    """
     try:
-        await pool.execute(CREATE_TABLE_SQL)
-        return True
+        row = await pool.fetchrow("SELECT to_regclass('public.corpus_term_df') AS oid")
+        return bool(row and row["oid"])
     except Exception:  # noqa: BLE001 - the gate has a fallback without statistics
         LOGGER.warning("corpus_term_df unavailable; coverage gate runs unweighted")
         return False

@@ -1,0 +1,5 @@
+# Optional PDF extraction extra: structure-aware Docling path.
+# Used by research_shared.fulltext._extract_pdf when importable; when this is
+# not installed the pypdf/pymupdf fallback is the only path (unchanged).
+docling==2.159.1
+onnxruntime>=1.20

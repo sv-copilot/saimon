@@ -25,3 +25,33 @@ def test_pdf_is_listed_by_iter_files(tmp_path) -> None:
     names = [p.name for p in _mod.iter_files(src)]
     assert "doc.pdf" in names
     assert "note.md" in names
+
+
+def test_read_document_text_pdf_goes_through_extractor(tmp_path, monkeypatch) -> None:
+    import types
+
+    fake_dc = types.ModuleType("docling.document_converter")
+
+    class _Doc:
+        def export_to_markdown(self) -> str:
+            return "## PDF via docling"
+
+    class _Res:
+        document = _Doc()
+
+    class _Conv:
+        def convert(self, source) -> _Res:
+            return _Res()
+
+    fake_dc.DocumentConverter = _Conv
+    monkeypatch.setitem(sys.modules, "docling", types.ModuleType("docling"))
+    monkeypatch.setitem(sys.modules, "docling.document_converter", fake_dc)
+    p = tmp_path / "x.pdf"
+    p.write_bytes(b"%PDF-1.4 fake")
+    assert "PDF via docling" in _mod._read_document_text(p)
+
+
+def test_read_document_text_markdown_unchanged(tmp_path) -> None:
+    p = tmp_path / "x.md"
+    p.write_text("# hi", encoding="utf-8")
+    assert _mod._read_document_text(p) == "# hi"

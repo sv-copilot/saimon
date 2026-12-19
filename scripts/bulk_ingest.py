@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT))
 from ingest_sources import (
     MIN_CHARS,
     SOURCES,
+    _read_document_text,
     chunk_text,
     classify,
     iter_files,
@@ -83,7 +84,7 @@ async def write(args) -> int:
             for path in files:
                 rel = str(path.relative_to(resolve_root(source, args.host)))
                 try:
-                    text = path.read_text(encoding="utf-8", errors="replace")
+                    text = _read_document_text(path)
                 except OSError as exc:
                     totals.setdefault("unreadable", 0)
                     totals["unreadable"] += 1

@@ -64,6 +64,52 @@ class TestExtractText:
         monkeypatch.setitem(sys.modules, "pypdf", fake_pypdf)
         assert "Extracted PDF text." in extract_text(b"%PDF-1.4 fake", "pdf")
 
+    def test_pdf_prefers_docling_when_available(self, monkeypatch) -> None:
+        fake_pkg = types.ModuleType("docling")
+        fake_dc = types.ModuleType("docling.document_converter")
+
+        class _FakeDoc:
+            def export_to_markdown(self) -> str:
+                return "## Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+
+        class _FakeResult:
+            document = _FakeDoc()
+
+        class _FakeConverter:
+            def convert(self, source) -> _FakeResult:
+                return _FakeResult()
+
+        fake_dc.DocumentConverter = _FakeConverter
+        monkeypatch.setitem(sys.modules, "docling", fake_pkg)
+        monkeypatch.setitem(sys.modules, "docling.document_converter", fake_dc)
+        out = extract_text(b"%PDF-1.4 fake", "pdf")
+        assert out is not None and "## Heading" in out
+
+    def test_pdf_falls_back_to_pypdf_when_docling_raises(self, monkeypatch) -> None:
+        fake_dc = types.ModuleType("docling.document_converter")
+
+        class _Boom:
+            def __init__(self):
+                raise RuntimeError("model load failed")
+
+        fake_dc.DocumentConverter = _Boom
+        monkeypatch.setitem(sys.modules, "docling", types.ModuleType("docling"))
+        monkeypatch.setitem(sys.modules, "docling.document_converter", fake_dc)
+
+        fake_pypdf = types.ModuleType("pypdf")
+
+        class _FakePage:
+            def extract_text(self) -> str:
+                return "Fallback PDF text."
+
+        class _FakeReader:
+            def __init__(self, stream) -> None:
+                self.pages = [_FakePage()]
+
+        fake_pypdf.PdfReader = _FakeReader
+        monkeypatch.setitem(sys.modules, "pypdf", fake_pypdf)
+        assert "Fallback PDF text." in extract_text(b"%PDF-1.4 fake", "pdf")
+
     def test_unknown_type_falls_back_to_plain(self) -> None:
         assert extract_text(b"raw text", "djvu") == "raw text"
 

@@ -75,8 +75,46 @@ def content_hash(data: bytes) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _extract_pdf_docling(data: bytes) -> str | None:
+    """Structure-aware PDF text via Docling, when the optional extra is installed.
+
+    Returns markdown, or None when Docling is unavailable or fails — the caller
+    then falls back to pypdf/pymupdf. Fail-closed, same as every other extractor.
+    """
+    try:
+        from docling.document_converter import DocumentConverter
+    except Exception:  # noqa: BLE001 — optional dependency, not installed by default
+        return None
+    tmp_path = None
+    try:
+        import os
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as fh:
+            fh.write(data)
+            tmp_path = fh.name
+        result = DocumentConverter().convert(tmp_path)
+        text = (result.document.export_to_markdown() or "").strip()
+        return text or None
+    except Exception:  # noqa: BLE001 — fail-closed, caller falls back to pypdf
+        return None
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def _extract_pdf(data: bytes) -> str | None:
-    """Extract text from PDF bytes via pypdf, falling back to pymupdf."""
+    """Extract text from PDF bytes via pypdf, falling back to pymupdf.
+
+    Tries Docling first when it is installed (structure-aware markdown); any
+    failure falls through to the pypdf/pymupdf path.
+    """
+    docling_text = _extract_pdf_docling(data)
+    if docling_text:
+        return docling_text
     try:
         from pypdf import PdfReader
     except ImportError:

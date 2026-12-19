@@ -32,7 +32,7 @@ from pathlib import Path
 
 SKIP_DIRS = {".git", "node_modules", "dist", "build", ".venv", "venv", "__pycache__",
              ".mypy_cache", ".pytest_cache", ".obsidian", "audio", "piper-venv"}
-SKIP_SUFFIX = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".wav", ".m4a",
+SKIP_SUFFIX = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".wav", ".m4a",
                ".zip", ".onnx", ".bin", ".woff", ".woff2", ".ttf", ".ico", ".mp4"}
 MIN_CHARS = 120
 TARGET_CHARS = 1400
@@ -139,7 +139,7 @@ def iter_files(source: Source, host_mode: bool = False) -> list[Path]:
             p = Path(dirpath) / name
             if p.suffix.lower() in SKIP_SUFFIX:
                 continue
-            if p.suffix.lower() not in {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml", ".astro", ".ts"}:
+            if p.suffix.lower() not in {".md", ".markdown", ".mdx", ".txt", ".json", ".yaml", ".yml", ".astro", ".ts", ".pdf"}:
                 continue
             if any(x in str(p) for x in source.exclude):
                 continue
@@ -193,6 +193,21 @@ def post(url: str, key: str, params: dict, timeout: int = 90) -> tuple[int, dict
         return 0, {"status": "error", "errors": [str(exc)[:200]]}
 
 
+def _read_document_text(path: Path) -> str:
+    """Text of one source file; PDFs go through the shared extractor."""
+    if path.suffix.lower() == ".pdf":
+        root = Path(__file__).resolve().parents[1]
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        try:
+            from research_shared.fulltext import extract_text
+
+            return extract_text(path.read_bytes(), "pdf") or ""
+        except Exception:  # noqa: BLE001 — one unreadable file is a per-file failure
+            return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=os.environ.get("SAIMON_GENERATE_URL", "http://127.0.0.1:8102"))
@@ -223,9 +238,11 @@ def main() -> int:
     report_rows: list[dict] = []
     started = time.time()
 
+
     def ingest_doc(source: Source, path: Path) -> tuple[int, int, int, int]:
         rel = str(path.relative_to(resolve_root(source, args.host)))
-        text = path.read_text(encoding="utf-8", errors="replace")
+
+        text = _read_document_text(path)
         if len(text.strip()) < MIN_CHARS:
             return 0, 0, 1, 0
         doc_type = classify(f"/{rel}", source.default_type)

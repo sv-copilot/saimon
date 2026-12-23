@@ -200,7 +200,7 @@ async def store_claim(
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--collection", default="research")
+    ap.add_argument("--collection", default="*", help='"*" sweeps every collection')
     ap.add_argument("--document-id", default=None)
     ap.add_argument("--limit-chunks", type=int, default=50)
     ap.add_argument("--max-claims", type=int, default=6)
@@ -222,9 +222,10 @@ async def main() -> int:
     index = await load_near_dup_index(db)
     print(f"{len(index.texts)} existing claim(s) indexed", flush=True)
 
+    collection = None if args.collection in ("", "*", "all") else args.collection
     chunks = await db.fetch(
         CHUNK_SQL,
-        args.collection,
+        collection,
         args.document_id,
         args.limit_chunks,
     )

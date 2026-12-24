@@ -106,15 +106,44 @@ def _extract_pdf_docling(data: bytes) -> str | None:
                 pass
 
 
+_DIGIT_GLYPH_RE = re.compile(
+    r"/(zero|one|two|three|four|five|six|seven|eight|nine)\.indic"
+)
+_DIGIT_GLYPH_MAP = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+}
+_DECIMAL_GLYPH_RE = re.compile(r"/decimal\.arabic")
+_UNKNOWN_INDIC_GLYPH_RE = re.compile(r"/[a-z]+\.indic")
+
+
+def normalise_glyph_tokens(text: str | None) -> str | None:
+    """Repair PDF font-encoding artefacts that survive extraction.
+
+    Some PDFs embed a Type1 font whose glyph names are the only text the page
+    exposes, so pypdf returns ``/one.indic/zero.indicm long`` for ``10 cm
+    long`` and ``/decimal.arabic`` for the decimal point. The captured glyph
+    names are a space/digit spelling, not content, so map them to characters
+    before the text reaches the chunker and the quality gate.
+    """
+    if not text:
+        return text
+    text = _DIGIT_GLYPH_RE.sub(lambda m: _DIGIT_GLYPH_MAP[m.group(1)], text)
+    text = _DECIMAL_GLYPH_RE.sub(".", text)
+    text = _UNKNOWN_INDIC_GLYPH_RE.sub("", text)
+    return text
+
+
 def _extract_pdf(data: bytes) -> str | None:
     """Extract text from PDF bytes via pypdf, falling back to pymupdf.
 
     Tries Docling first when it is installed (structure-aware markdown); any
-    failure falls through to the pypdf/pymupdf path.
+    failure falls through to the pypdf/pymupdf path. Glyph-token artefacts
+    from embedded fonts are normalised on every path.
     """
     docling_text = _extract_pdf_docling(data)
     if docling_text:
-        return docling_text
+        return normalise_glyph_tokens(docling_text)
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -124,7 +153,9 @@ def _extract_pdf(data: bytes) -> str | None:
             return None
         try:
             document = fitz.open(stream=data, filetype="pdf")
-            return "\n".join(page.get_text() for page in document) or None
+            return normalise_glyph_tokens(
+                "\n".join(page.get_text() for page in document) or None
+            )
         except Exception:  # noqa: BLE001 — fail-closed on malformed PDF
             return None
 
@@ -134,7 +165,7 @@ def _extract_pdf(data: bytes) -> str | None:
         reader = PdfReader(io.BytesIO(data))
         pages = [page.extract_text() for page in reader.pages]
         text = "\n".join(p for p in pages if p)
-        return text or None
+        return normalise_glyph_tokens(text or None)
     except Exception:  # noqa: BLE001 — fail-closed on malformed PDF
         return None
 
